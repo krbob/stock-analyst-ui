@@ -352,7 +352,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-page text-primary">
-      <header className="sticky top-0 z-40 border-b border-border bg-surface-raised/90 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-border bg-surface-raised">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 sm:gap-x-4 sm:px-6 sm:py-2.5">
           <h1 className="order-1 text-lg font-bold tracking-tight sm:text-xl">Stock Analyst</h1>
           <div className="order-2 ml-auto flex items-center gap-2 sm:order-3 sm:ml-0">
