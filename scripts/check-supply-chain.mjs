@@ -18,8 +18,8 @@ const packageManagerMatch = /^npm@(\d+\.\d+\.\d+)$/.exec(packageJson.packageMana
 
 requireInvariant(/^\d+\.\d+\.\d+$/.test(nodeVersion), '.node-version must contain an exact Node.js version')
 requireInvariant(
-  packageJson.engines?.node === `${nodeParts[0]}.${nodeParts[1]}.x`,
-  'package.json engines.node must match the pinned Node.js major/minor version',
+  packageJson.engines?.node === nodeVersion,
+  'package.json engines.node must match the exact Node.js version in .node-version',
 )
 requireInvariant(
   new RegExp(`^[~^]?${nodeParts[0]}\\.`).test(packageJson.devDependencies?.['@types/node'] ?? ''),
