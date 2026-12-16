@@ -1,14 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { createChart, LineSeries, type IChartApi } from 'lightweight-charts';
+import { useMemo } from 'react';
 import { useStockHistory, useCompare } from '../api/queries';
-import type { CompareResult, Period, Quote } from '../api/types';
+import type { CompareResult, Interval, Period, Quote } from '../api/types';
+import type { ComparisonRange } from '../lib/date-range';
 import { createHistoryRequest, matchesHistoryRequest } from '../api/history-utils';
-import { buildChartOptions } from '../lib/chart-theme';
 import { useChartTheme } from '../hooks/useChartTheme';
 import { formatGain, formatMarketCap, formatNumber, formatRatioPercent } from '../lib/format';
 import { formatRecommendation } from '../lib/recommendation';
-import { normalizeFromTime, findBestIdx } from './compare-utils';
-import { describeComparisonChart } from './chart-accessibility';
+import { commonComparison, findBestIdx } from './compare-utils';
+import ComparisonChart from './ComparisonChart';
 import DataProvenanceBar from './DataProvenanceBar';
 import { historyProvenance, quoteProvenance } from '../lib/data-provenance';
 
@@ -48,34 +47,32 @@ const METRICS: Metric[] = [
   { label: 'Recommendation', get: (q) => q.recommendation, fmt: (v) => formatRecommendation(v as string | null) },
 ];
 
-function fallbackChartHeight(): number {
-  return window.matchMedia('(max-width: 639px)').matches ? 260 : 400;
-}
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
 export interface CompareViewProps {
   symbols: string[];
   period: Period;
   currency?: string;
+  range?: ComparisonRange;
+  onRange?: (range: ComparisonRange) => void;
+  onCommonHistory?: () => void;
 }
 
-export default function CompareView({ symbols, period, currency }: CompareViewProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const chartRef = useRef<IChartApi | null>(null);
-  const [legendValues, setLegendValues] = useState<Map<string, number>>(new Map());
+export default function CompareView({ symbols, period, currency, range, onRange, onCommonHistory }: CompareViewProps) {
   const chartTheme = useChartTheme();
-  const accessibleDescriptionId = useId();
+  // Weekly/monthly bars are dated at the start of the bucket. Use actual
+  // daily closes for date selection, even when comparing long histories.
+  const intraday = range ? !!range.times : period === '1d';
+  const interval: Interval | undefined = intraday ? '5m'
+    : range || ['5y', '10y', 'max'].includes(period) ? '1d' : undefined;
+  const historyPeriod = useMemo(() => range ? { from: range.from, to: range.to } : period, [range, period]);
+  const args = [historyPeriod, interval, undefined, currency] as const;
 
-  // 6 fixed hook slots — hooks cannot be called conditionally
-  const h0 = useStockHistory(symbols[0] ?? '', period, undefined, undefined, currency);
-  const h1 = useStockHistory(symbols[1] ?? '', period, undefined, undefined, currency);
-  const h2 = useStockHistory(symbols[2] ?? '', period, undefined, undefined, currency);
-  const h3 = useStockHistory(symbols[3] ?? '', period, undefined, undefined, currency);
-  const h4 = useStockHistory(symbols[4] ?? '', period, undefined, undefined, currency);
-  const h5 = useStockHistory(symbols[5] ?? '', period, undefined, undefined, currency);
+  // Six fixed hook slots; requests without a symbol stay disabled.
+  const h0 = useStockHistory(symbols[0] ?? '', ...args);
+  const h1 = useStockHistory(symbols[1] ?? '', ...args);
+  const h2 = useStockHistory(symbols[2] ?? '', ...args);
+  const h3 = useStockHistory(symbols[3] ?? '', ...args);
+  const h4 = useStockHistory(symbols[4] ?? '', ...args);
+  const h5 = useStockHistory(symbols[5] ?? '', ...args);
   const histories = [h0, h1, h2, h3, h4, h5];
 
   const {
@@ -86,21 +83,18 @@ export default function CompareView({ symbols, period, currency }: CompareViewPr
     refetch: refetchCompare,
   } = useCompare(symbols, currency);
 
-  const activeCount = symbols.length;
-  const historySources = symbols.map((sym, index) => {
-    const request = createHistoryRequest(sym, period, undefined, undefined, currency);
-    const data = matchesHistoryRequest(histories[index]?.data, request) ? histories[index].data : undefined;
-    return {
-      symbol: sym,
-      colorIndex: index,
-      data,
-      error: histories[index]?.error,
-      isFetching: histories[index]?.isFetching ?? false,
-    };
-  });
-  const chartSeries = historySources.filter((source) => source.data && source.data.prices.length > 0);
-  const hasData = chartSeries.length > 0;
-  const isFetching = histories.slice(0, activeCount).some((h) => h.isFetching);
+  const sources = useMemo(() => {
+    const data = [h0.data, h1.data, h2.data, h3.data, h4.data, h5.data];
+    return symbols.map((symbol, index) => {
+      const request = createHistoryRequest(symbol, historyPeriod, interval, undefined, currency);
+      const history = data[index];
+      return { symbol, data: matchesHistoryRequest(history, request) ? history : undefined };
+    });
+  }, [symbols, historyPeriod, interval, currency, h0.data, h1.data, h2.data, h3.data, h4.data, h5.data]);
+  const comparison = useMemo(() => commonComparison(sources.map(({ data }) => data?.prices ?? []), range?.times), [sources, range]);
+  const chartSeries = sources.filter(({ data }) => data?.prices.length);
+  const isFetching = histories.some((h) => h.isFetching);
+  const missing = sources.filter(({ data }) => data && !data.prices.length).map(({ symbol }) => symbol);
 
   // Extract successful quotes from compare results
   const quotes = compareData?.filter((r): r is CompareResult & { data: Quote } => r.data != null).map((r) => r.data) ?? [];
@@ -112,12 +106,13 @@ export default function CompareView({ symbols, period, currency }: CompareViewPr
   for (const result of compareData?.filter((r) => r.error != null) ?? []) {
     statusMessages.set(result.symbol.toUpperCase(), result.error ?? 'Failed to load quote');
   }
-  for (const source of historySources) {
-    if (source.data || source.isFetching) continue;
-    const message = source.error instanceof Error
-      ? source.error.message
-      : source.error
-        ? String(source.error)
+  for (const [index, source] of sources.entries()) {
+    const { error, isFetching } = histories[index];
+    if (source.data || isFetching) continue;
+    const message = error instanceof Error
+      ? error.message
+      : error
+        ? String(error)
         : 'No chart data available';
     const symbol = source.symbol.toUpperCase();
     if (!statusMessages.has(symbol)) {
@@ -126,145 +121,26 @@ export default function CompareView({ symbols, period, currency }: CompareViewPr
   }
   const errors = [...statusMessages.entries()].map(([symbol, error]) => ({ symbol, error }));
 
-  // Single combined effect: create chart + series only when data is ready
-  useEffect(() => {
-    if (!containerRef.current || !hasData) return;
-
-    const initialWidth = containerRef.current.clientWidth;
-    const initialHeight = containerRef.current.clientHeight;
-    const chart = createChart(containerRef.current, {
-      ...buildChartOptions(chartTheme),
-      width: Math.max(initialWidth, 1),
-      height: Math.max(initialHeight, fallbackChartHeight()),
-      rightPriceScale: {
-        borderColor: chartTheme.scaleBorder,
-        autoScale: true,
-      },
-    });
-    chartRef.current = chart;
-
-    const seriesMap = new Map<string, Map<string, number>>();
-    const cleanups: (() => void)[] = [];
-    let prevSize = { width: initialWidth, height: initialHeight };
-
-    for (const source of chartSeries) {
-      const data = source.data!;
-      const sym = source.symbol;
-      const color = chartTheme.compareColors[source.colorIndex % chartTheme.compareColors.length];
-      const normalized = normalizeFromTime(data.prices, null);
-      if (normalized.length === 0) continue;
-
-      const series = chart.addSeries(LineSeries, {
-        color,
-        lineWidth: 2,
-        priceFormat: { type: 'custom', formatter: (v: number) => v.toFixed(2) + '%' },
-      });
-      series.setData(normalized);
-      cleanups.push(() => chart.removeSeries(series));
-
-      // Build lookup for crosshair
-      const lookup = new Map<string, number>();
-      for (const pt of normalized) lookup.set(String(pt.time), pt.value);
-      seriesMap.set(sym, lookup);
-    }
-
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time) {
-        setLegendValues(new Map());
-        return;
-      }
-      const key = String(param.time);
-      const vals = new Map<string, number>();
-      for (const [sym, lookup] of seriesMap) {
-        const v = lookup.get(key);
-        if (v != null) vals.set(sym, v);
-      }
-      setLegendValues(vals);
-    });
-
-    chart.timeScale().fitContent();
-
-    const handleResize = () => {
-      if (containerRef.current) {
-        const rawWidth = containerRef.current.clientWidth;
-        const rawHeight = containerRef.current.clientHeight;
-        chart.applyOptions({
-          width: Math.max(rawWidth, 1),
-          height: Math.max(rawHeight, fallbackChartHeight()),
-        });
-        if ((prevSize.width === 0 || prevSize.height === 0) && rawWidth > 0 && rawHeight > 0) {
-          chart.timeScale().fitContent();
-        }
-        prevSize = { width: rawWidth, height: rawHeight };
-      }
-    };
-    const resizeObserver = 'ResizeObserver' in window ? new ResizeObserver(handleResize) : null;
-    resizeObserver?.observe(containerRef.current);
-    window.addEventListener('resize', handleResize);
-
-    cleanups.push(() => {
-      resizeObserver?.disconnect();
-      window.removeEventListener('resize', handleResize);
-    });
-
-    return () => {
-      cleanups.forEach((fn) => fn());
-      setLegendValues(new Map());
-      try { chart.remove(); } catch { /* lightweight-charts may throw on remove */ }
-      chartRef.current = null;
-    };
-  // symbols/histories are derived from fixed hook slots — spread deps track actual data changes
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasData, activeCount, period, currency, chartTheme, ...symbols, h0.data, h1.data, h2.data, h3.data, h4.data, h5.data]);
-
-  const chartLoading = !hasData && isFetching;
   const tableLoading = compareLoading;
   const compareErrorMessage = compareError instanceof Error
     ? compareError.message
     : compareError
       ? String(compareError)
       : null;
-  const accessibleChartDescription = describeComparisonChart(symbols, chartSeries.length, period);
 
   return (
     <div className="space-y-4">
-      {/* Overlay chart */}
-      <div className="relative overflow-hidden rounded-xl border border-border bg-chart-bg shadow-sm">
-        {/* Legend */}
-        <div className="relative z-20 flex flex-wrap gap-x-2 gap-y-0.5 border-b border-border bg-surface-raised px-2.5 py-1.5 text-xs tabular-nums sm:absolute sm:left-2 sm:top-2 sm:gap-x-3 sm:rounded-lg sm:border sm:bg-surface-raised/85 sm:shadow-sm sm:backdrop-blur">
-          {symbols.map((sym, i) => {
-            const color = chartTheme.compareColors[i % chartTheme.compareColors.length];
-            const val = legendValues.get(sym);
-            return (
-              <span key={sym} className="inline-flex items-center gap-1 text-primary">
-                <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
-                {sym.toUpperCase()}
-                {val != null && <span className="ml-1 text-primary">{val >= 0 ? '+' : ''}{val.toFixed(2)}%</span>}
-              </span>
-            );
-          })}
-          <span className="w-full text-[11px] text-muted sm:w-auto sm:text-xs">Base: first point in selected period</span>
-        </div>
-        <div
-          ref={containerRef}
-          role="img"
-          tabIndex={0}
-          aria-label={`Percentage comparison chart for ${symbols.map((symbol) => symbol.toUpperCase()).join(', ')}`}
-          aria-describedby={accessibleDescriptionId}
-          className="h-[260px] w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:h-[400px]"
-        />
-        {(chartLoading || isFetching) && (
-          <div className={`absolute inset-0 z-10 flex items-center justify-center ${chartLoading ? 'bg-chart-bg' : 'bg-chart-bg/80'}`}>
-            <div role="status" aria-label="Loading comparison chart data" className="h-8 w-8 animate-spin rounded-full border-2 border-border-strong border-t-accent" />
-          </div>
-        )}
-        {!chartLoading && !hasData && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-chart-bg px-4 text-center text-sm text-secondary">
-            No chart data available for the selected symbols
-          </div>
-        )}
-        <p id={accessibleDescriptionId} className="sr-only">{accessibleChartDescription}</p>
-      </div>
+      <ComparisonChart
+        symbols={symbols}
+        period={period}
+        range={range}
+        comparison={comparison}
+        loaded={chartSeries.length}
+        missing={missing}
+        fetching={isFetching}
+        onRange={onRange}
+        onCommonHistory={onCommonHistory}
+      />
 
       <DataProvenanceBar
         items={provenanceItems}

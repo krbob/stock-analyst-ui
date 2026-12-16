@@ -220,3 +220,34 @@ describe('roundtrip: parse → build → parse', () => {
     expect(restored.period).toBe('1y');
   });
 });
+
+describe('comparison calendar range', () => {
+  it('round-trips explicit dates in preference to a rolling period', () => {
+    const state = parseUrlParams('?cmp=VWRA.L,VALU.L&p=6mo&from=2024-02-29&to=2025-01-03&cur=EUR');
+    expect(state.compareRange).toEqual({ from: '2024-02-29', to: '2025-01-03' });
+    const qs = buildUrlParams({ ...state, period: 'max' });
+    expect(new URLSearchParams(qs).has('p')).toBe(false);
+    expect(parseUrlParams(qs)).toEqual(state);
+    expect(buildUrlParams({ ...state, compareSymbols: [] })).not.toContain('from=');
+  });
+
+  it.each(['from=2025-01-01', 'from=2025-02-29&to=2025-03-01', 'from=2025-03-02&to=2025-03-01',
+    'from=2025-03-01&to=2025-03-01', 'from=foo&to=bar'])('ignores malformed dates %s', (query) => {
+    const state = parseUrlParams('?cmp=A,B&p=6mo&' + query);
+    expect(state.compareRange).toBeUndefined();
+    expect(state.period).toBe('6mo');
+  });
+
+  it('ignores custom comparison dates for a single stock', () => {
+    expect(parseUrlParams('?s=A&from=2024-01-01&to=2024-02-01').compareRange).toBeUndefined();
+  });
+});
+
+it('restores a confirmed intraday selection only with valid ordered UTC bounds', () => {
+  const query = '?cmp=A,B&from=2026-12-16&to=2026-12-16';
+  const parsed = parseUrlParams(query + '&start=1797411900&end=1797422400');
+  expect(parsed.compareRange?.times).toEqual({ start: 1797411900, end: 1797422400 });
+  expect(parseUrlParams(buildUrlParams(parsed))).toEqual(parsed);
+  expect(parseUrlParams(query + '&start=1797422400&end=1797411900').compareRange).toBeUndefined();
+  expect(parseUrlParams(query + '&start=1&end=400').compareRange).toBeUndefined();
+});

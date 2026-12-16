@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Time } from 'lightweight-charts';
 import { formatGain, formatMarketCap, formatNumber, formatRatioPercent } from '../lib/format';
-import { normalizeFromTime, findBaseIndexByTime, findBestIdx } from './compare-utils';
+import { normalizeFromTime, findBaseIndexByTime, findBestIdx, commonComparison, visibleWindow, zoomWindow } from './compare-utils';
 import type { HistoricalPrice } from '../api/types';
 
 function mkPrice(date: string, close: number): HistoricalPrice {
@@ -235,4 +235,48 @@ describe('formatting functions', () => {
       expect(formatMarketCap(1234)).toBe('1234');
     });
   });
+});
+
+describe('commonComparison', () => {
+  it('uses the same first and last close even with missing sessions on different exchanges', () => {
+    const result = commonComparison([
+      [mkPrice('2026-08-17', 50), mkPrice('2026-08-19', 100), mkPrice('2026-08-21', 110), mkPrice('2026-08-24', 150)],
+      [mkPrice('2026-08-18', 200), mkPrice('2026-08-19', 200), mkPrice('2026-08-20', 190), mkPrice('2026-08-21', 190)],
+    ])!;
+    expect(result.observations.map(p => p.date)).toEqual(['2026-08-19', '2026-08-21']);
+    expect(result.series.map(line => line[0].value)).toEqual([0, 0]);
+    expect(result.returns[0]).toBeCloseTo(10);
+    expect(result.returns[1]).toBeCloseTo(-5);
+    expect(result.gap).toBeCloseTo(15);
+  });
+
+  it('requires two shared observations and a usable baseline for every symbol', () => {
+    const prices = [mkPrice('2026-01-01', 1), mkPrice('2026-01-02', 3)];
+    expect(commonComparison([prices, []])).toBeNull();
+    expect(commonComparison([prices, [prices[1]]])).toBeNull();
+    expect(commonComparison([prices, [mkPrice('2026-01-02', 0), mkPrice('2026-01-03', 6)]])).toBeNull();
+    expect(commonComparison([prices, [mkPrice('2026-01-01', 0), prices[1]]])).toBeNull();
+    expect(commonComparison([prices, [mkPrice('2026-01-01', NaN), prices[1]]])).toBeNull();
+  });
+
+  it('matches intraday bars by timestamp and computes the spread across three symbols', () => {
+    const prices = (end: number) => [100, end].map((c, i) => ({ ...mkPrice('2026-08-20', c), timestamp: 500 + i * 300 }));
+    const result = commonComparison([prices(105), prices(110), prices(95)])!;
+    expect(result.intraday).toBe(true);
+    expect(result.gap).toBeCloseTo(15);
+  });
+
+  it('snaps zoom to fully visible observations and clamps both edges', () => {
+    expect(visibleWindow({ from: -1.5, to: 8.9 }, 8)).toEqual({ from: 0, to: 7 });
+    expect(visibleWindow({ from: 1.1, to: 6.9 }, 8)).toEqual({ from: 2, to: 6 });
+    expect(zoomWindow({ from: 0, to: 9 }, 10, 0.6)).toEqual({ from: 2, to: 7 });
+    expect(zoomWindow({ from: 5, to: 9 }, 10, 1.6)).toEqual({ from: 2, to: 9 });
+  });
+});
+
+it('rebases intraday data strictly inside the confirmed time window', () => {
+  const prices = [100, 110, 121, 105].map((c, i) => ({ ...mkPrice('2026-08-20', c), timestamp: 500 + i * 300 }));
+  const result = commonComparison([prices, prices], { start: 800, end: 1100 })!;
+  expect(result.observations.map(p => p.timestamp)).toEqual([800, 1100]);
+  expect(result.returns[0]).toBeCloseTo(10);
 });

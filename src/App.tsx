@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LazyCompareView, LazyPriceChart, LazyStockDetails } from './components/LazyAnalysisViews';
 import TickerSearch from './components/TickerSearch';
 import CurrencyPicker from './components/CurrencyPicker';
+import CompareRangePicker from './components/CompareRangePicker';
 import SegmentedControl, { type SegmentedOption } from './components/SegmentedControl';
 import EmptyState from './components/EmptyState';
 import ToggleButton from './components/ToggleButton';
@@ -25,6 +26,7 @@ const PERIODS: SegmentedOption<Period>[] = [
   { label: '1D', value: '1d' },
   { label: '5D', value: '5d' },
   { label: '1M', value: '1mo' },
+  { label: '3M', value: '3mo' },
   { label: '6M', value: '6mo' },
   { label: 'YTD', value: 'ytd' },
   { label: '1Y', value: '1y' },
@@ -250,13 +252,14 @@ export default function App() {
     });
   };
   const [compareSymbols, setCompareSymbols] = useState<string[]>(URL_INIT.compareSymbols);
+  const [compareRange, setCompareRange] = useState(URL_INIT.compareRange);
   const resetViewRef = useRef<(() => void) | null>(null);
 
   // Sync state → URL
   useEffect(() => {
-    const qs = buildUrlParams({ symbol, period, interval, lineChart, logScale, indicators, showDividends, currency, compareSymbols });
+    const qs = buildUrlParams({ symbol, period, interval, lineChart, logScale, indicators, showDividends, currency, compareSymbols, compareRange });
     window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
-  }, [symbol, period, interval, lineChart, logScale, indicators, showDividends, currency, compareSymbols]);
+  }, [symbol, period, interval, lineChart, logScale, indicators, showDividends, currency, compareSymbols, compareRange]);
 
   const inCompareMode = compareSymbols.length > 0;
   // Empty symbols disable every single-stock observer while compare is active;
@@ -312,6 +315,7 @@ export default function App() {
   const isIntradayPeriod = period === '1d' || period === '5d';
 
   const handlePeriod = (p: Period) => {
+    setCompareRange(undefined);
     setPeriod(p);
     if (!inCompareMode) setSelectedInterval(DEFAULT_INTRADAY[p] ?? undefined);
   };
@@ -335,6 +339,7 @@ export default function App() {
   };
 
   const exitCompare = () => {
+    setCompareRange(undefined);
     setSelectedInterval(intervalForSingleStock(period, interval));
     setCompareSymbols([]);
   };
@@ -417,9 +422,13 @@ export default function App() {
                   <span className="text-xs text-muted">Search to add more</span>
                 )}
               </div>
-              <SegmentedControl options={PERIODS} value={period} onChange={handlePeriod} ariaLabel="Time period" className="max-w-full overflow-x-auto" />
+              <div className="grid min-w-0 grid-cols-[minmax(0,max-content)_max-content] items-center justify-start gap-1.5 sm:gap-2">
+                <SegmentedControl options={PERIODS} value={compareRange ? undefined : period} onChange={handlePeriod} ariaLabel="Time period" className="min-w-0 overflow-x-auto max-sm:[&>button]:px-1.5" />
+                <CompareRangePicker range={compareRange} onRange={setCompareRange} onCommonHistory={() => handlePeriod('max')} />
+              </div>
             </div>
-            <LazyCompareView symbols={compareSymbols} period={period} currency={currency} />
+            <LazyCompareView symbols={compareSymbols} period={period} currency={currency} range={compareRange}
+              onRange={setCompareRange} onCommonHistory={() => handlePeriod('max')} />
           </>
         )}
 

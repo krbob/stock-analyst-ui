@@ -36,9 +36,13 @@ export default function SegmentedControl<T extends string>({
       ? group?.querySelectorAll<HTMLElement>('[role="radio"]')[activeIndex]
       : undefined;
     // offsetWidth of 0 → not measurable (e.g. jsdom); buttons fall back to a static background
-    if (!target || target.offsetWidth === 0) {
+    if (!group || !target || target.offsetWidth === 0) {
       setPill(null);
       return;
+    }
+    if (target.offsetLeft < group.scrollLeft) group.scrollLeft = target.offsetLeft;
+    if (target.offsetLeft + target.offsetWidth > group.scrollLeft + group.clientWidth) {
+      group.scrollLeft = target.offsetLeft + target.offsetWidth - group.clientWidth;
     }
     setPill({ left: target.offsetLeft, width: target.offsetWidth });
   }, [activeIndex]);

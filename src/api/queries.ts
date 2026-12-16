@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { getHistory, getQuote, compareStocks, searchTickers } from './client';
-import type { Interval, Period } from './types';
+import type { DateRange, Interval, Period } from './types';
 import { INTRADAY_INTERVALS } from './types';
 import { buildHistorySnapshotKey, createHistoryRequest } from './history-utils';
 
-export function useStockHistory(symbol: string, period: Period = '1y', interval?: Interval, indicators?: string[], currency?: string, dividends?: boolean) {
+export function useStockHistory(symbol: string, period: Period | DateRange = '1y', interval?: Interval, indicators?: string[], currency?: string, dividends?: boolean) {
   const request = createHistoryRequest(symbol, period, interval, indicators, currency, dividends);
   const requestedIndicators = request.indicatorsKey ? request.indicatorsKey.split(',') : undefined;
   const intraday = interval != null && INTRADAY_INTERVALS.includes(interval);

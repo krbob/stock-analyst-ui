@@ -140,3 +140,49 @@ test('keeps request fan-out scoped to the active analysis view', async ({ page }
   await expect(page.getByRole('img', { name: 'MSFT price chart' })).toBeVisible();
   expect(calls.filter((call) => !call.startsWith('/api/v1/search/'))).toHaveLength(beforeReturn);
 });
+
+test('compares shared closes, only commits zoom on request and restores custom dates', async ({ page }) => {
+  const calls: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === '/api/v1/compare') {
+      return route.fulfill({ json: ['AAA', 'BBB'].map(symbol => ({ symbol, data: quote(symbol) })) });
+    }
+    const symbol = pathname.split('/').at(-1)!;
+    const from = searchParams.get('from') ?? '';
+    const to = searchParams.get('to') ?? '9999-12-31';
+    calls.push(symbol + '?' + searchParams.toString());
+    const prices = Array.from({ length: 12 }, (_, i) => ({
+      date: '2024-01-' + String(i + 1).padStart(2, '0'),
+      close: symbol === 'AAA' ? 100 + (i - 2) : 100 + 2 * (i - 2),
+    })).filter(({ date }, i) => (symbol === 'AAA' || i >= 2) && date >= from && date <= to);
+    return route.fulfill({ json: {
+      symbol, interval: '1d', adjustment: 'split-adjusted', prices,
+      provenance: provenance('2024-01-01', '2024-01-12'),
+    } });
+  });
+
+  await page.goto('/?cmp=AAA,BBB&p=6mo');
+  const summary = page.getByText(/^Common history ·/);
+  const apply = page.getByRole('button', { name: 'Compare visible range' });
+  await expect(summary).toContainText('3 – 12 Jan 2024');
+  await expect(page.getByText('Gap 9.000 pp')).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(apply).toBeVisible();
+  await expect(page.getByText('Gap 9.000 pp')).toBeVisible();
+  expect(calls).toHaveLength(2);
+  await apply.click();
+  await expect(page).toHaveURL(/from=2024-01-05&to=2024-01-10/);
+  await expect(summary).toContainText('5 – 10 Jan 2024');
+  expect(calls.filter(call => call.includes('from=2024-01-05&to=2024-01-10'))).toHaveLength(2);
+  await expect(apply).toBeHidden();
+  await page.reload();
+  await expect(summary).toContainText('5 – 10 Jan 2024');
+  await page.getByRole('button', { name: /Custom dates/ }).click();
+  await page.getByLabel('Calendar year').selectOption({ label: '2020' });
+  await expect(page.getByText(/No history for AAA, BBB/)).toBeVisible();
+  await page.getByRole('button', { name: 'Show common history' }).click();
+  await expect(summary).toContainText('3 – 12 Jan 2024');
+  await expect(page).toHaveURL(/p=max/);
+  expect(new URL(page.url()).searchParams.has('from')).toBe(false);
+});

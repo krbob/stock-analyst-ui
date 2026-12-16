@@ -115,12 +115,30 @@ assessment. `Retrieved` means when the API obtained a response; it is not the ob
 Production builds register a service worker that caches the application shell and hashed assets. It deliberately
 bypasses `/api/*`, so an offline reload can open the UI but cannot fetch or update market data.
 
+## Comparing returns
+
+Select **Compare**, add symbols, and choose a period. The lines start at 0% on the first shared
+observation with a usable closing price. The summary shows the actual common dates, price changes
+through the last shared observation and the gap in percentage points between the best and worst
+returns. These changes exclude cash dividends. The table below retains its own standard periods.
+
+**Custom** (the calendar icon on small screens) offers inclusive dates, the previous month, quarter
+or year, individual completed calendar years and **Common history** (Max). The first session's close
+is the baseline even for a calendar year. If the requested dates differ from available observations,
+both ranges appear above the chart. At least two shared observations are required.
+
+Drag across the full chart with a mouse, pinch, scroll or use **+** to zoom. Pan to fine-tune the
+selection. **Compare visible range** rebases the lines and saves the visible dates in the URL.
+**Reset zoom** restores the whole selected range without changing the comparison.
+
 ## Shareable URL parameters
 
 | Parameter | Example | Meaning |
 |---|---|---|
 | `s` | `AAPL` | Primary symbol. |
-| `p` | `1y` | Period: `1d`, `5d`, `1mo`, `3mo`, `6mo`, `1y`, `2y`, `5y`, `10y`, `ytd`, `max`. The toolbar exposes the common eight. |
+| `p` | `1y` | Period: `1d`, `5d`, `1mo`, `3mo`, `6mo`, `1y`, `2y`, `5y`, `10y`, `ytd`, `max`. The toolbar exposes the common nine. |
+| `from`, `to` | `2025-01-01`, `2025-12-31` | Inclusive comparison dates. A valid pair takes precedence over `p` in comparison mode. |
+| `start`, `end` | `1797411900`, `1797422400` | UTC seconds for a confirmed intraday selection with the same trading date in `from` and `to`. Availability depends on provider retention. |
 | `i` | `1wk` | Interval override: `1m`, `5m`, `15m`, `30m`, `1h`, `1d`, `1wk`, `1mo`. |
 | `line` | `1` | Line-chart mode. |
 | `log` | `1` | Logarithmic scale. |

@@ -86,3 +86,12 @@ describe('buildHistorySnapshotKey', () => {
     expect(second).not.toBe(first);
   });
 });
+
+it('distinguishes overlapping date ranges and rolling periods', () => {
+  const request = (from: string, to: string) => createHistoryRequest('A', { from, to }, '1d');
+  const history = { request: request('2025-01-01', '2025-12-31') } as StockHistory;
+  expect(matchesHistoryRequest(history, request('2025-01-01', '2025-12-31'))).toBe(true);
+  expect(matchesHistoryRequest(history, request('2025-01-02', '2025-12-31'))).toBe(false);
+  expect(matchesHistoryRequest(history, request('2025-01-01', '2025-12-30'))).toBe(false);
+  expect(matchesHistoryRequest(history, createHistoryRequest('A', '1y', '1d'))).toBe(false);
+});
