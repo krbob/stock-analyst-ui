@@ -1,4 +1,4 @@
-import type { HistoricalPrice, Interval, Period } from '../api/types';
+import type { HistoricalPrice, Interval } from '../api/types';
 
 function finitePrices(prices: HistoricalPrice[]): HistoricalPrice[] {
   return prices.filter((price) => (
@@ -41,10 +41,10 @@ export function describePriceChart(
 export function describeComparisonChart(
   symbols: string[],
   loadedSeries: number,
-  period: Period,
+  period: string,
 ): string {
   const names = symbols.map((symbol) => symbol.toUpperCase()).join(', ');
   return `Percentage comparison chart for ${names} over ${period}. ` +
     `${loadedSeries} of ${symbols.length} series loaded. ` +
-    'Each series keeps its first available point in the selected period as a fixed zero-percent baseline while zooming or panning.';
+    'All series use the first common close as a fixed zero-percent baseline while zooming or panning.';
 }

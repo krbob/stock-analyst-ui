@@ -17,10 +17,15 @@ import type {
   StockHistory as ContractStockHistory,
 } from './generated/types.gen';
 
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
 /** Client-only identity attached after a successful history request. */
 export interface HistoryRequest {
   symbol: string;
-  period: Period;
+  period: Period | DateRange;
   interval?: Interval;
   indicatorsKey: string;
   currency: string | null;

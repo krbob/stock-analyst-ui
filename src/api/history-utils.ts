@@ -1,4 +1,4 @@
-import type { HistoricalPrice, HistoryRequest, Interval, Period, StockHistory } from './types';
+import type { DateRange, HistoricalPrice, HistoryRequest, Interval, Period, StockHistory } from './types';
 
 function normalizeSymbol(symbol: string): string {
   return symbol.trim().toUpperCase();
@@ -17,7 +17,7 @@ export function buildIndicatorsKey(indicators?: string[]): string {
 
 export function createHistoryRequest(
   symbol: string,
-  period: Period,
+  period: Period | DateRange,
   interval?: Interval,
   indicators?: string[],
   currency?: string,
@@ -40,12 +40,17 @@ export function attachHistoryRequest(history: StockHistory, request: HistoryRequ
   };
 }
 
+function samePeriod(a: Period | DateRange, b: Period | DateRange): boolean {
+  if (typeof a === 'string' || typeof b === 'string') return a === b;
+  return a.from === b.from && a.to === b.to;
+}
+
 export function matchesHistoryRequest(
   history: StockHistory | undefined,
   request: HistoryRequest,
 ): history is StockHistory {
   return history?.request?.symbol === request.symbol
-    && history.request.period === request.period
+    && samePeriod(history.request.period, request.period)
     && history.request.interval === request.interval
     && history.request.indicatorsKey === request.indicatorsKey
     && history.request.currency === request.currency

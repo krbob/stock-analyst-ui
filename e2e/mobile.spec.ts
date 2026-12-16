@@ -230,19 +230,28 @@ for (const width of [320, 375]) {
     expect(layout.headerHeight).toBeLessThanOrEqual(100);
     expect(layout.tickerStartsBelowTitle).toBe(true);
 
-    for (const control of [heading, ticker, go, currency, exitCompare, theme]) {
+    const calendar = page.getByRole('button', { name: 'Custom dates' });
+    for (const control of [heading, ticker, go, currency, exitCompare, theme, calendar]) {
       const box = await control.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     }
 
-    const baseBox = await page.getByText('Base: first point in selected period').boundingBox();
+    const baseBox = await page.getByText(/^Common history ·/).boundingBox();
     const chartBox = await chart.boundingBox();
     expect(baseBox).not.toBeNull();
     expect(chartBox).not.toBeNull();
     expect(baseBox!.y + baseBox!.height).toBeLessThanOrEqual(chartBox!.y + 1);
     expect(chartBox!.height).toBe(260);
+
+    await calendar.click();
+    const dialog = page.getByRole('dialog', { name: 'Comparison dates' });
+    await expect(dialog).toBeVisible();
+    expect(await dialog.evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(width);
+    await expectNoWcagViolations(page, `Comparison dates at ${width}px`);
+    await page.keyboard.press('Escape');
+    await expect(calendar).toBeFocused();
 
     const tableOverflow = await tableRegion.evaluate((element) => ({
       clientWidth: element.clientWidth,

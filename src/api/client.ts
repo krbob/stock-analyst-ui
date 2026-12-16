@@ -6,7 +6,7 @@ import {
   searchTickers as requestSearch,
 } from './generated/sdk.gen';
 import type { ApiError as ContractApiError } from './generated/types.gen';
-import type { CompareResult, Interval, Period, Quote, SearchResult, StockHistory } from './types';
+import type { CompareResult, DateRange, Interval, Period, Quote, SearchResult, StockHistory } from './types';
 import { attachHistoryRequest, createHistoryRequest } from './history-utils';
 import { ApiError, parseRetryAfterSeconds } from './errors';
 
@@ -76,7 +76,7 @@ function unwrapResult<T>({ data, error, response }: GeneratedResult<T>): T {
 
 export async function getHistory(
   symbol: string,
-  period: Period = '1y',
+  period: Period | DateRange = '1y',
   interval?: Interval,
   indicators?: string[],
   currency?: string,
@@ -87,7 +87,7 @@ export async function getHistory(
   const result = await requestHistory({
     path: { stock: request.symbol },
     query: {
-      period: request.period,
+      ...(typeof period === 'string' ? { period } : { from: period.from, to: period.to }),
       interval: request.interval,
       indicators: request.indicatorsKey || undefined,
       currency: request.currency ?? undefined,

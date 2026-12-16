@@ -203,3 +203,12 @@ describe('generated ApiError adaptation', () => {
     await expect(getQuote('AAPL')).rejects.toBe(networkError);
   });
 });
+
+it('requests both inclusive dates instead of a rolling period and tracks range identity', async () => {
+  mockFetch.mockReturnValue(response({ prices: [] }));
+  const range = { from: '2025-01-01', to: '2025-12-31' };
+  const history = await getHistory('VWRA.L', range, '1d', undefined, 'EUR');
+  const params = new URL(lastRequest().url).searchParams;
+  expect(Object.fromEntries(params)).toEqual({ ...range, interval: '1d', currency: 'EUR' });
+  expect(history.request?.period).toEqual(range);
+});

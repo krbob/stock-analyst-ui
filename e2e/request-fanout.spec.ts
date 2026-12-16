@@ -140,3 +140,83 @@ test('keeps request fan-out scoped to the active analysis view', async ({ page }
   await expect(page.getByRole('img', { name: 'MSFT price chart' })).toBeVisible();
   expect(calls.filter((call) => !call.startsWith('/api/v1/search/'))).toHaveLength(beforeReturn);
 });
+
+test('compares shared closes, only commits zoom on request and restores custom dates', async ({ page }) => {
+  const calls: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === '/api/v1/compare') {
+      return route.fulfill({ json: ['AAA', 'BBB'].map(symbol => ({ symbol, data: quote(symbol) })) });
+    }
+    const symbol = pathname.split('/').at(-1)!;
+    const from = searchParams.get('from') ?? '';
+    const to = searchParams.get('to') ?? '9999-12-31';
+    calls.push(symbol + '?' + searchParams.toString());
+    const prices = Array.from({ length: 12 }, (_, i) => ({
+      date: '2024-01-' + String(i + 1).padStart(2, '0'),
+      close: symbol === 'AAA' ? 100 + (i - 2) : 100 + 2 * (i - 2),
+    })).filter(({ date }, i) => (symbol === 'AAA' || i >= 2) && date >= from && date <= to);
+    return route.fulfill({ json: {
+      symbol, interval: '1d', adjustment: 'split-adjusted', prices,
+      provenance: provenance('2024-01-01', '2024-01-12'),
+    } });
+  });
+
+  await page.goto('/?cmp=AAA,BBB&p=6mo');
+  const summary = page.getByText(/^Common history ·/);
+  const apply = page.getByRole('button', { name: 'Compare visible range' });
+  await expect(summary).toContainText('3 – 12 Jan 2024');
+  await expect(page.getByText('Gap 9.000 pp')).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(apply).toBeVisible();
+  await expect(page.getByText('Gap 9.000 pp')).toBeVisible();
+  expect(calls).toHaveLength(2);
+  await apply.click();
+  await expect(page).toHaveURL(/from=2024-01-05&to=2024-01-10/);
+  await expect(summary).toContainText('5 – 10 Jan 2024');
+  expect(calls.filter(call => call.includes('from=2024-01-05&to=2024-01-10'))).toHaveLength(2);
+  await expect(apply).toBeHidden();
+  await page.reload();
+  await expect(summary).toContainText('5 – 10 Jan 2024');
+  await page.getByRole('button', { name: /Custom dates/ }).click();
+  await page.getByLabel('Calendar year').selectOption({ label: '2020' });
+  await expect(page.getByText(/No history for AAA, BBB/)).toBeVisible();
+  await page.getByRole('button', { name: 'Show common history' }).click();
+  await expect(summary).toContainText('3 – 12 Jan 2024');
+  await expect(page).toHaveURL(/p=max/);
+  expect(new URL(page.url()).searchParams.has('from')).toBe(false);
+});
+
+test('keeps five-minute prices and both time bounds when reopening a multi-session zoom', async ({ page }) => {
+  const bars = ['11T16:15', '11T16:20', '11T16:25', '14T08:00', '14T08:05', '14T08:10']
+    .map(time => Date.parse('2026-12-' + time + ':00Z') / 1000);
+  const intervals: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === '/api/v1/compare') {
+      return route.fulfill({ json: ['AAA', 'BBB'].map(symbol => ({ symbol, data: quote(symbol) })) });
+    }
+    const symbol = pathname.split('/').at(-1)!;
+    const interval = searchParams.get('interval') ?? '1d';
+    intervals.push(interval);
+    const prices = bars.map((timestamp, i) => ({
+      date: new Date(timestamp * 1000).toISOString().slice(0, 10),
+      timestamp,
+      close: symbol === 'AAA' ? 100 : 100 + (i - 1) * 2,
+    }));
+    return route.fulfill({ json: {
+      symbol, interval, adjustment: 'split-adjusted', prices,
+      provenance: provenance('2026-12-11', '2026-12-14'),
+    } });
+  });
+
+  await page.goto(`/?cmp=AAA,BBB&from=2026-12-11&to=2026-12-14&start=${bars[0]}&end=${bars[5]}`);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Compare visible range' }).click();
+  await expect(page).toHaveURL(new RegExp(`start=${bars[1]}&end=${bars[4]}`));
+  await expect(page.getByText('Gap 6.000 pp')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^Common history ·/)).toHaveText(/11 Dec.*16:20.*14 Dec.*08:05 UTC/);
+  await expect(page.getByText('Gap 6.000 pp')).toBeVisible();
+  expect(intervals).toEqual(['5m', '5m', '5m', '5m']);
+});
