@@ -132,7 +132,9 @@ export default function ComparisonChart({ symbols, period, range, comparison, lo
         )}
         {!drag && comparison && point && hover != null && (
           <div aria-hidden="true" className="pointer-events-none absolute top-2 left-2 right-2 z-10 flex w-fit max-w-[95%] flex-wrap gap-x-3 rounded-lg border border-border bg-surface-raised/95 px-2 py-1 text-xs tabular-nums">
-            <span className="text-secondary">{typeof point.time === 'number' ? new Date(point.time * 1000).toISOString().slice(11, 16) + ' UTC' : comparison.observations[hover].date}</span>
+            <span className="text-secondary">{typeof point.time === 'number'
+              ? new Date(point.time * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+              : comparison.observations[hover].date}</span>
             {symbols.map((symbol, i) => (
               <span key={symbol}>{symbol} {formatPercent(comparison.series[i][hover].value, { signed: true })}</span>
             ))}

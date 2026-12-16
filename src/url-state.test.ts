@@ -251,3 +251,15 @@ it('restores a confirmed intraday selection only with valid ordered UTC bounds',
   expect(parseUrlParams(query + '&start=1797422400&end=1797411900').compareRange).toBeUndefined();
   expect(parseUrlParams(query + '&start=1&end=400').compareRange).toBeUndefined();
 });
+
+it('round-trips both intraday endpoints across a weekend', () => {
+  const start = Date.parse('2026-12-11T16:25:00Z') / 1000;
+  const end = Date.parse('2026-12-14T08:05:00Z') / 1000;
+  const query = '?cmp=A,B&from=2026-12-11&to=2026-12-14';
+  const parsed = parseUrlParams(query + '&start=' + start + '&end=' + end);
+  expect(parsed.compareRange).toEqual({ from: '2026-12-11', to: '2026-12-14', times: { start, end } });
+  expect(parseUrlParams(buildUrlParams(parsed))).toEqual(parsed);
+  expect(parseUrlParams(query + '&start=' + start).compareRange).toBeUndefined();
+  expect(parseUrlParams(query + '&start=' + end + '&end=' + (end + 300)).compareRange).toBeUndefined();
+  expect(parseUrlParams(query + '&start=' + start + '&end=' + (start + 300)).compareRange).toBeUndefined();
+});

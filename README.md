@@ -138,7 +138,7 @@ selection. **Compare visible range** rebases the lines and saves the visible dat
 | `s` | `AAPL` | Primary symbol. |
 | `p` | `1y` | Period: `1d`, `5d`, `1mo`, `3mo`, `6mo`, `1y`, `2y`, `5y`, `10y`, `ytd`, `max`. The toolbar exposes the common nine. |
 | `from`, `to` | `2025-01-01`, `2025-12-31` | Inclusive comparison dates. A valid pair takes precedence over `p` in comparison mode. |
-| `start`, `end` | `1797411900`, `1797422400` | UTC seconds for a confirmed intraday selection with the same trading date in `from` and `to`. Availability depends on provider retention. |
+| `start`, `end` | `1797411900`, `1797422400` | UTC seconds for the first and last five-minute bars of a confirmed selection. Use the corresponding trading dates in `from` and `to`, even when the selection spans several sessions. Availability depends on provider retention. |
 | `i` | `1wk` | Interval override: `1m`, `5m`, `15m`, `30m`, `1h`, `1d`, `1wk`, `1mo`. |
 | `line` | `1` | Line-chart mode. |
 | `log` | `1` | Logarithmic scale. |

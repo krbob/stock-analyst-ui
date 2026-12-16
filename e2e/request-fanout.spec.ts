@@ -186,3 +186,37 @@ test('compares shared closes, only commits zoom on request and restores custom d
   await expect(page).toHaveURL(/p=max/);
   expect(new URL(page.url()).searchParams.has('from')).toBe(false);
 });
+
+test('keeps five-minute prices and both time bounds when reopening a multi-session zoom', async ({ page }) => {
+  const bars = ['11T16:15', '11T16:20', '11T16:25', '14T08:00', '14T08:05', '14T08:10']
+    .map(time => Date.parse('2026-12-' + time + ':00Z') / 1000);
+  const intervals: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === '/api/v1/compare') {
+      return route.fulfill({ json: ['AAA', 'BBB'].map(symbol => ({ symbol, data: quote(symbol) })) });
+    }
+    const symbol = pathname.split('/').at(-1)!;
+    const interval = searchParams.get('interval') ?? '1d';
+    intervals.push(interval);
+    const prices = bars.map((timestamp, i) => ({
+      date: new Date(timestamp * 1000).toISOString().slice(0, 10),
+      timestamp,
+      close: symbol === 'AAA' ? 100 : 100 + (i - 1) * 2,
+    }));
+    return route.fulfill({ json: {
+      symbol, interval, adjustment: 'split-adjusted', prices,
+      provenance: provenance('2026-12-11', '2026-12-14'),
+    } });
+  });
+
+  await page.goto(`/?cmp=AAA,BBB&from=2026-12-11&to=2026-12-14&start=${bars[0]}&end=${bars[5]}`);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Compare visible range' }).click();
+  await expect(page).toHaveURL(new RegExp(`start=${bars[1]}&end=${bars[4]}`));
+  await expect(page.getByText('Gap 6.000 pp')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^Common history ·/)).toHaveText(/11 Dec.*16:20.*14 Dec.*08:05 UTC/);
+  await expect(page.getByText('Gap 6.000 pp')).toBeVisible();
+  expect(intervals).toEqual(['5m', '5m', '5m', '5m']);
+});
